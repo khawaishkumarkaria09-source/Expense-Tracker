@@ -1,0 +1,652 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Expense Tracker Prototype</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
+  <!-- Main Application Shell -->
+  <div class="max-w-6xl mx-auto px-4 py-6 sm:px-6 lg:px-8 space-y-6">
+    <!-- Header -->
+    <header class="flex flex-col md:flex-row md:items-center md:justify-between gap-4 bg-slate-900/80 border border-slate-800 rounded-2xl p-5 shadow-lg">
+      <div>
+        <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 mb-2">
+          <span>Java CLI Prototype</span>
+          <span>•</span>
+          <span>expenses.csv</span>
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-white">Personal Expense Tracker</h1>
+        <p class="text-sm text-slate-400 mt-1">Interactive prototype for <code class="text-slate-300">ExpenseTrackerApp.java</code> with CSV import/export and category summaries.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="exportCsvBtn" type="button" class="px-3.5 py-2.5 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] text-white transition cursor-pointer">
+          Export CSV
+        </button>
+        <label class="px-3.5 py-2.5 rounded-xl text-sm font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+          Import CSV
+          <input id="importCsvInput" type="file" accept=".csv,text/csv" class="hidden" />
+        </label>
+        <button id="loadSampleBtn" type="button" class="px-3.5 py-2.5 rounded-xl text-sm font-medium bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+          Load Sample
+        </button>
+      </div>
+    </header>
+
+    <!-- Notification Banner (replaces alert/confirm) -->
+    <div id="toast" class="hidden rounded-xl border px-4 py-3 text-sm font-medium flex items-center justify-between gap-3">
+      <span id="toastMessage"></span>
+      <button id="toastClose" type="button" class="text-xs opacity-80 hover:opacity-100 cursor-pointer">Dismiss</button>
+    </div>
+
+    <!-- Summary KPI Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <p class="text-xs uppercase tracking-wider text-slate-400 font-semibold">Total Spending</p>
+        <p id="totalSpending" class="text-2xl sm:text-3xl font-bold text-white mt-2">0.00</p>
+        <p id="recordCount" class="text-xs text-slate-400 mt-1">0 records</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <p class="text-xs uppercase tracking-wider text-slate-400 font-semibold">Top Category</p>
+        <p id="topCategory" class="text-2xl sm:text-3xl font-bold text-indigo-400 mt-2">—</p>
+        <p id="topCategoryAmount" class="text-xs text-slate-400 mt-1">No data yet</p>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+        <p class="text-xs uppercase tracking-wider text-slate-400 font-semibold">Next ID</p>
+        <p id="nextIdDisplay" class="text-2xl sm:text-3xl font-bold text-emerald-400 mt-2">#1</p>
+        <p class="text-xs text-slate-400 mt-1">Auto-incremented on add</p>
+      </div>
+    </section>
+
+    <!-- Main Content Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Add / Update Expense Form -->
+      <section class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-2xl p-5 h-fit">
+        <div class="flex items-center justify-between mb-4">
+          <h2 id="formTitle" class="text-lg font-semibold text-white">Add Expense</h2>
+          <button id="cancelEditBtn" type="button" class="hidden text-xs text-amber-300 hover:text-amber-200 underline cursor-pointer">
+            Cancel Edit
+          </button>
+        </div>
+
+        <form id="expenseForm" class="space-y-4" novalidate>
+          <input type="hidden" id="editingId" />
+
+          <div>
+            <label for="amountInput" class="block text-xs font-medium text-slate-300 mb-1.5">Amount (&gt; 0)</label>
+            <input id="amountInput" type="number" step="0.01" min="0.01" placeholder="e.g. 250.00" required
+              class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500" />
+          </div>
+
+          <div>
+            <label for="categoryInput" class="block text-xs font-medium text-slate-300 mb-1.5">Category</label>
+            <input id="categoryInput" type="text" list="categorySuggestions" placeholder="e.g. Food, Travel, Books" required
+              class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500" />
+            <datalist id="categorySuggestions">
+              <option value="Food"></option>
+              <option value="Travel"></option>
+              <option value="Books"></option>
+              <option value="Hostel"></option>
+              <option value="Utilities"></option>
+            </datalist>
+          </div>
+
+          <div>
+            <label for="dateInput" class="block text-xs font-medium text-slate-300 mb-1.5">Date (YYYY-MM-DD)</label>
+            <input id="dateInput" type="date" required
+              class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500" />
+          </div>
+
+          <div>
+            <label for="descriptionInput" class="block text-xs font-medium text-slate-300 mb-1.5">Description</label>
+            <input id="descriptionInput" type="text" placeholder="e.g. Mess lunch or lab manual" required
+              class="w-full rounded-xl bg-slate-950 border border-slate-700 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500" />
+          </div>
+
+          <button id="submitBtn" type="submit" class="w-full py-2.5 px-4 rounded-xl font-semibold text-sm bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white transition cursor-pointer">
+            Add Expense
+          </button>
+        </form>
+      </section>
+
+      <!-- Records Table & Category Breakdown -->
+      <section class="lg:col-span-8 space-y-6">
+        <!-- Expenses Table -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+            <h2 class="text-lg font-semibold text-white">Expense Records</h2>
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="filterCategory" class="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-slate-200 focus:outline-none focus:border-indigo-500">
+                <option value="ALL">All Categories</option>
+              </select>
+              <input id="searchInput" type="text" placeholder="Search description..."
+                class="rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-indigo-500" />
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr class="border-b border-slate-800 text-xs uppercase tracking-wider text-slate-400">
+                  <th class="py-3 px-2">ID</th>
+                  <th class="py-3 px-2">Date</th>
+                  <th class="py-3 px-2">Category</th>
+                  <th class="py-3 px-2 text-right">Amount</th>
+                  <th class="py-3 px-2">Description</th>
+                  <th class="py-3 px-2 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="expensesTableBody" class="divide-y divide-slate-800/70">
+                <!-- Populated dynamically -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Category-wise Summary -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+          <div class="flex items-center justify-between mb-4">
+            <h2 class="text-lg font-semibold text-white">Category-wise Summary</h2>
+            <span class="text-xs text-slate-400">Sorted alphabetically (TreeMap parity)</span>
+          </div>
+          <div id="categorySummaryContainer" class="space-y-3">
+            <!-- Populated dynamically -->
+          </div>
+        </div>
+
+        <!-- Live CSV Preview -->
+        <div class="bg-slate-900 border border-slate-800 rounded-2xl p-5">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold text-slate-200">CSV Output Preview (<code class="text-indigo-300">expenses.csv</code>)</h2>
+            <button id="copyCsvBtn" type="button" class="text-xs px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer">
+              Copy CSV
+            </button>
+          </div>
+          <pre id="csvPreview" class="bg-slate-950 border border-slate-800 rounded-xl p-3.5 text-xs text-slate-300 overflow-x-auto leading-relaxed"></pre>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Client-side prototype mirroring ExpenseTrackerApp.java logic:
+     * - Auto-incrementing IDs
+     * - Category normalization (Title Case, fallback "General")
+     * - RFC-style CSV escaping and parsing
+     * - TreeMap-like alphabetical category summary & share %
+     */
+    const STORAGE_KEY = 'expense_tracker_prototype_v1';
+
+    let expenses = [];
+    let nextId = 1;
+    let pendingDeleteId = null;
+
+    // DOM References
+    const expenseForm = document.getElementById('expenseForm');
+    const editingIdInput = document.getElementById('editingId');
+    const amountInput = document.getElementById('amountInput');
+    const categoryInput = document.getElementById('categoryInput');
+    const dateInput = document.getElementById('dateInput');
+    const descriptionInput = document.getElementById('descriptionInput');
+    const formTitle = document.getElementById('formTitle');
+    const submitBtn = document.getElementById('submitBtn');
+    const cancelEditBtn = document.getElementById('cancelEditBtn');
+
+    const expensesTableBody = document.getElementById('expensesTableBody');
+    const categorySummaryContainer = document.getElementById('categorySummaryContainer');
+    const csvPreview = document.getElementById('csvPreview');
+    const filterCategory = document.getElementById('filterCategory');
+    const searchInput = document.getElementById('searchInput');
+
+    const totalSpendingEl = document.getElementById('totalSpending');
+    const recordCountEl = document.getElementById('recordCount');
+    const topCategoryEl = document.getElementById('topCategory');
+    const topCategoryAmountEl = document.getElementById('topCategoryAmount');
+    const nextIdDisplayEl = document.getElementById('nextIdDisplay');
+
+    const toastEl = document.getElementById('toast');
+    const toastMessageEl = document.getElementById('toastMessage');
+    const toastCloseBtn = document.getElementById('toastClose');
+
+    function showToast(message, type = 'info') {
+      const styles = {
+        info: 'bg-indigo-500/15 border-indigo-500/40 text-indigo-200',
+        success: 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200',
+        error: 'bg-rose-500/15 border-rose-500/40 text-rose-200',
+        warn: 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+      };
+      toastEl.className = `rounded-xl border px-4 py-3 text-sm font-medium flex items-center justify-between gap-3 ${styles[type] || styles.info}`;
+      toastMessageEl.textContent = message;
+      toastEl.classList.remove('hidden');
+    }
+
+    function hideToast() {
+      toastEl.classList.add('hidden');
+      pendingDeleteId = null;
+    }
+
+    function normalizeCategory(category) {
+      const trimmed = (category || '').trim();
+      if (!trimmed) return 'General';
+      return trimmed.charAt(0).toUpperCase() + trimmed.slice(1).toLowerCase();
+    }
+
+    function escapeCsv(value) {
+      const safe = String(value ?? '').replace(/"/g, '""');
+      return `"${safe}"`;
+    }
+
+    function parseCsvLine(line) {
+      const result = [];
+      let current = '';
+      let inQuotes = false;
+
+      for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (c === '"') {
+          if (inQuotes && i + 1 < line.length && line[i + 1] === '"') {
+            current += '"';
+            i++;
+          } else {
+            inQuotes = !inQuotes;
+          }
+        } else if (c === ',' && !inQuotes) {
+          result.push(current);
+          current = '';
+        } else {
+          current += c;
+        }
+      }
+      result.push(current);
+      return result;
+    }
+
+    function buildCsvContent() {
+      const lines = ['id,amount,category,date,description'];
+      const sorted = getSortedExpenses();
+      for (const e of sorted) {
+        lines.push(`${e.id},${e.amount},${escapeCsv(e.category)},${e.date},${escapeCsv(e.description)}`);
+      }
+      return lines.join('\n');
+    }
+
+    function getSortedExpenses() {
+      return [...expenses].sort((a, b) => {
+        if (a.date !== b.date) return b.date.localeCompare(a.date);
+        return b.id - a.id;
+      });
+    }
+
+    function recomputeNextId() {
+      const maxId = expenses.reduce((max, e) => Math.max(max, e.id), 0);
+      nextId = maxId + 1;
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(expenses));
+      } catch (err) {
+        showToast('Unable to save to browser storage: ' + err.message, 'error');
+      }
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          expenses = parsed.filter(item =>
+            item &&
+            Number.isInteger(item.id) &&
+            typeof item.amount === 'number' &&
+            Number.isFinite(item.amount) &&
+            item.amount > 0 &&
+            typeof item.category === 'string' &&
+            typeof item.date === 'string' &&
+            typeof item.description === 'string'
+          );
+          recomputeNextId();
+        }
+      } catch (err) {
+        showToast('Failed to load saved records: ' + err.message, 'warn');
+      }
+    }
+
+    function resetForm() {
+      editingIdInput.value = '';
+      amountInput.value = '';
+      categoryInput.value = '';
+      dateInput.value = new Date().toISOString().slice(0, 10);
+      descriptionInput.value = '';
+      formTitle.textContent = 'Add Expense';
+      submitBtn.textContent = 'Add Expense';
+      submitBtn.className = 'w-full py-2.5 px-4 rounded-xl font-semibold text-sm bg-emerald-600 hover:bg-emerald-500 active:scale-[0.99] text-white transition cursor-pointer';
+      cancelEditBtn.classList.add('hidden');
+    }
+
+    function startEdit(id) {
+      const target = expenses.find(e => e.id === id);
+      if (!target) {
+        showToast(`Expense #${id} not found.`, 'error');
+        return;
+      }
+      editingIdInput.value = String(target.id);
+      amountInput.value = String(target.amount);
+      categoryInput.value = target.category;
+      dateInput.value = target.date;
+      descriptionInput.value = target.description;
+
+      formTitle.textContent = `Update Expense #${target.id}`;
+      submitBtn.textContent = 'Save Changes';
+      submitBtn.className = 'w-full py-2.5 px-4 rounded-xl font-semibold text-sm bg-indigo-600 hover:bg-indigo-500 active:scale-[0.99] text-white transition cursor-pointer';
+      cancelEditBtn.classList.remove('hidden');
+      amountInput.focus();
+    }
+
+    function requestDelete(id) {
+      pendingDeleteId = id;
+      showToast(`Click "Confirm Delete #${id}" below or press Dismiss to cancel.`, 'warn');
+      toastCloseBtn.textContent = `Confirm Delete #${id}`;
+      toastCloseBtn.onclick = () => {
+        if (pendingDeleteId !== null) {
+          const toDelete = pendingDeleteId;
+          expenses = expenses.filter(e => e.id !== toDelete);
+          recomputeNextId();
+          saveState();
+          render();
+          toastCloseBtn.textContent = 'Dismiss';
+          toastCloseBtn.onclick = hideToast;
+          showToast(`Expense #${toDelete} deleted.`, 'success');
+        }
+      };
+    }
+
+    function renderFilterOptions() {
+      const current = filterCategory.value;
+      const categories = [...new Set(expenses.map(e => e.category))].sort();
+      filterCategory.innerHTML = '<option value="ALL">All Categories</option>';
+      for (const cat of categories) {
+        const opt = document.createElement('option');
+        opt.value = cat;
+        opt.textContent = cat;
+        filterCategory.appendChild(opt);
+      }
+      filterCategory.value = categories.includes(current) ? current : 'ALL';
+    }
+
+    function renderTable() {
+      const selectedCat = filterCategory.value;
+      const query = searchInput.value.trim().toLowerCase();
+
+      const filtered = getSortedExpenses().filter(e => {
+        const matchesCat = selectedCat === 'ALL' || e.category === selectedCat;
+        const matchesSearch = !query ||
+          e.description.toLowerCase().includes(query) ||
+          e.category.toLowerCase().includes(query) ||
+          String(e.id).includes(query);
+        return matchesCat && matchesSearch;
+      });
+
+      if (filtered.length === 0) {
+        expensesTableBody.innerHTML = `
+          <tr>
+            <td colspan="6" class="py-8 text-center text-slate-400">No matching expense records found.</td>
+          </tr>`;
+        return;
+      }
+
+      expensesTableBody.innerHTML = filtered.map(e => `
+        <tr class="hover:bg-slate-800/40 transition">
+          <td class="py-3 px-2 font-mono text-xs text-slate-400">#${e.id}</td>
+          <td class="py-3 px-2 text-slate-300 whitespace-nowrap">${e.date}</td>
+          <td class="py-3 px-2">
+            <span class="inline-flex px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-500/15 text-indigo-300 border border-indigo-500/30">
+              ${escapeHtml(e.category)}
+            </span>
+          </td>
+          <td class="py-3 px-2 text-right font-semibold text-white whitespace-nowrap">${e.amount.toFixed(2)}</td>
+          <td class="py-3 px-2 text-slate-200 max-w-xs truncate" title="${escapeHtml(e.description)}">${escapeHtml(e.description)}</td>
+          <td class="py-3 px-2 text-right whitespace-nowrap space-x-1.5">
+            <button type="button" onclick="startEdit(${e.id})" class="px-2.5 py-1 rounded-lg text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer">
+              Edit
+            </button>
+            <button type="button" onclick="requestDelete(${e.id})" class="px-2.5 py-1 rounded-lg text-xs bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 cursor-pointer">
+              Delete
+            </button>
+          </td>
+        </tr>
+      `).join('');
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function renderSummary() {
+      const grandTotal = expenses.reduce((sum, e) => sum + e.amount, 0);
+      totalSpendingEl.textContent = grandTotal.toFixed(2);
+      recordCountEl.textContent = `${expenses.length} ${expenses.length === 1 ? 'record' : 'records'}`;
+      nextIdDisplayEl.textContent = `#${nextId}`;
+
+      if (expenses.length === 0) {
+        topCategoryEl.textContent = '—';
+        topCategoryAmountEl.textContent = 'No data yet';
+        categorySummaryContainer.innerHTML = '<p class="text-sm text-slate-400">No expenses recorded yet.</p>';
+        return;
+      }
+
+      const totalsMap = new Map();
+      for (const e of expenses) {
+        totalsMap.set(e.category, (totalsMap.get(e.category) || 0) + e.amount);
+      }
+
+      const sortedEntries = [...totalsMap.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+
+      let topEntry = sortedEntries[0];
+      for (const entry of sortedEntries) {
+        if (entry[1] > topEntry[1]) topEntry = entry;
+      }
+      topCategoryEl.textContent = topEntry[0];
+      topCategoryAmountEl.textContent = `${topEntry[1].toFixed(2)} (${((topEntry[1] / grandTotal) * 100).toFixed(1)}%)`;
+
+      categorySummaryContainer.innerHTML = sortedEntries.map(([cat, total]) => {
+        const share = grandTotal === 0 ? 0 : (total / grandTotal) * 100;
+        return `
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-sm">
+              <span class="font-medium text-slate-200">${escapeHtml(cat)}</span>
+              <span class="text-slate-300 font-mono">${total.toFixed(2)} <span class="text-slate-500">(${share.toFixed(1)}%)</span></span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+              <div class="h-full rounded-full bg-indigo-500" style="width: ${share.toFixed(1)}%"></div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderCsvPreview() {
+      csvPreview.textContent = buildCsvContent();
+    }
+
+    function render() {
+      renderFilterOptions();
+      renderTable();
+      renderSummary();
+      renderCsvPreview();
+    }
+
+    // Event Listeners
+    expenseForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const amount = Number.parseFloat(amountInput.value);
+      const category = normalizeCategory(categoryInput.value);
+      const date = dateInput.value.trim();
+      const description = descriptionInput.value.trim();
+
+      if (!Number.isFinite(amount) || amount <= 0) {
+        showToast('Amount must be a valid number greater than 0.', 'error');
+        return;
+      }
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+        showToast('Date must follow YYYY-MM-DD format.', 'error');
+        return;
+      }
+      if (!description) {
+        showToast('Description cannot be empty.', 'error');
+        return;
+      }
+
+      const editingId = Number.parseInt(editingIdInput.value, 10);
+      if (Number.isInteger(editingId) && editingId > 0) {
+        const target = expenses.find(e => e.id === editingId);
+        if (!target) {
+          showToast(`Expense #${editingId} not found.`, 'error');
+          return;
+        }
+        target.amount = amount;
+        target.category = category;
+        target.date = date;
+        target.description = description;
+        saveState();
+        resetForm();
+        render();
+        showToast(`Expense #${editingId} updated.`, 'success');
+      } else {
+        const newExpense = {
+          id: nextId++,
+          amount,
+          category,
+          date,
+          description
+        };
+        expenses.push(newExpense);
+        saveState();
+        resetForm();
+        render();
+        showToast(`Expense added with ID #${newExpense.id}.`, 'success');
+      }
+    });
+
+    cancelEditBtn.addEventListener('click', () => {
+      resetForm();
+      showToast('Edit cancelled.', 'info');
+    });
+
+    filterCategory.addEventListener('change', renderTable);
+    searchInput.addEventListener('input', renderTable);
+    toastCloseBtn.addEventListener('click', hideToast);
+
+    document.getElementById('exportCsvBtn').addEventListener('click', () => {
+      const csv = buildCsvContent();
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'expenses.csv';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      showToast('Exported expenses.csv.', 'success');
+    });
+
+    document.getElementById('copyCsvBtn').addEventListener('click', () => {
+      const textarea = document.createElement('textarea');
+      textarea.value = buildCsvContent();
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        showToast('CSV copied to clipboard.', 'success');
+      } catch (err) {
+        showToast('Copy failed in this browser context.', 'error');
+      }
+      document.body.removeChild(textarea);
+    });
+
+    document.getElementById('importCsvInput').addEventListener('change', (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        const text = String(reader.result || '');
+        const lines = text.split(/\r?\n/);
+        const imported = [];
+        let skipped = 0;
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line || line.startsWith('id,amount,')) continue;
+          try {
+            const parts = parseCsvLine(line);
+            if (parts.length < 5) throw new Error('Malformed row');
+            const id = Number.parseInt(parts[0].trim(), 10);
+            const amount = Number.parseFloat(parts[1].trim());
+            const category = normalizeCategory(parts[2].trim());
+            const date = parts[3].trim();
+            const description = parts[4].trim();
+            if (!Number.isInteger(id) || !Number.isFinite(amount) || amount <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+              throw new Error('Invalid field');
+            }
+            imported.push({ id, amount, category, date, description });
+          } catch {
+            skipped++;
+          }
+        }
+
+        if (imported.length === 0) {
+          showToast('No valid rows found in CSV.', 'error');
+          return;
+        }
+
+        expenses = imported;
+        recomputeNextId();
+        saveState();
+        render();
+        showToast(
+          `Imported ${imported.length} rows${skipped > 0 ? ` (skipped ${skipped} malformed row(s))` : ''}.`,
+          skipped > 0 ? 'warn' : 'success'
+        );
+      };
+      reader.readAsText(file);
+      event.target.value = '';
+    });
+
+    document.getElementById('loadSampleBtn').addEventListener('click', () => {
+      const today = new Date().toISOString().slice(0, 10);
+      expenses = [
+        { id: 1, amount: 120.0, category: 'Food', date: today, description: 'Campus canteen lunch' },
+        { id: 2, amount: 450.0, category: 'Books', date: today, description: 'Operating Systems reference notes' },
+        { id: 3, amount: 85.0, category: 'Travel', date: today, description: 'Auto to lab block' },
+        { id: 4, amount: 300.0, category: 'Utilities', date: today, description: 'Monthly hostel Wi-Fi share' }
+      ];
+      recomputeNextId();
+      saveState();
+      render();
+      showToast('Loaded sample semester expenses.', 'success');
+    });
+
+    // Initialize
+    loadState();
+    resetForm();
+    render();
+  </script>
+</body>
+</html>
