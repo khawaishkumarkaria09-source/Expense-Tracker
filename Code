@@ -1,0 +1,451 @@
+import java.io.BufferedReader;
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
+import java.io.IOException;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Scanner;
+import java.util.TreeMap;
+
+public class ExpenseTrackerApp {
+
+    private static final String FILE_NAME = "expenses.csv";
+
+    static class Expense {
+        private final int id;
+        private double amount;
+        private String category;
+        private LocalDate date;
+        private String description;
+
+        public Expense(int id, double amount, String category, LocalDate date, String description) {
+            this.id = id;
+            this.amount = amount;
+            this.category = category;
+            this.date = date;
+            this.description = description;
+        }
+
+        public int getId() {
+            return id;
+        }
+
+        public double getAmount() {
+            return amount;
+        }
+
+        public void setAmount(double amount) {
+            this.amount = amount;
+        }
+
+        public String getCategory() {
+            return category;
+        }
+
+        public void setCategory(String category) {
+            this.category = category;
+        }
+
+        public LocalDate getDate() {
+            return date;
+        }
+
+        public void setDate(LocalDate date) {
+            this.date = date;
+        }
+
+        public String getDescription() {
+            return description;
+        }
+
+        public void setDescription(String description) {
+            this.description = description;
+        }
+
+        public String toCsvRow() {
+            return id + ","
+                    + amount + ","
+                    + escapeCsv(category) + ","
+                    + date + ","
+                    + escapeCsv(description);
+        }
+
+        public static Expense fromCsvRow(String line) {
+            List<String> parts = parseCsvLine(line);
+            if (parts.size() < 5) {
+                throw new IllegalArgumentException("Malformed CSV row: " + line);
+            }
+            int id = Integer.parseInt(parts.get(0).trim());
+            double amount = Double.parseDouble(parts.get(1).trim());
+            String category = parts.get(2).trim();
+            LocalDate date = LocalDate.parse(parts.get(3).trim());
+            String description = parts.get(4).trim();
+            return new Expense(id, amount, category, date, description);
+        }
+
+        private static String escapeCsv(String value) {
+            String safe = value == null ? "" : value.replace("\"", "\"\"");
+            return "\"" + safe + "\"";
+        }
+
+        private static List<String> parseCsvLine(String line) {
+            List<String> result = new ArrayList<>();
+            StringBuilder current = new StringBuilder();
+            boolean inQuotes = false;
+
+            for (int i = 0; i < line.length(); i++) {
+                char c = line.charAt(i);
+                if (c == '"') {
+                    if (inQuotes && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                        current.append('"');
+                        i++;
+                    } else {
+                        inQuotes = !inQuotes;
+                    }
+                } else if (c == ',' && !inQuotes) {
+                    result.add(current.toString());
+                    current.setLength(0);
+                } else {
+                    current.append(c);
+                }
+            }
+            result.add(current.toString());
+            return result;
+        }
+    }
+
+    private final List<Expense> expenses = new ArrayList<>();
+    private int nextId = 1;
+
+    public static void main(String[] args) {
+        ExpenseTrackerApp app = new ExpenseTrackerApp();
+        app.loadFromFile();
+        app.runMenu();
+    }
+
+    private void runMenu() {
+        Scanner scanner = new Scanner(System.in);
+        boolean running = true;
+
+        System.out.println("==========================================");
+        System.out.println("        PERSONAL EXPENSE TRACKER          ");
+        System.out.println("==========================================");
+
+        while (running) {
+            printMenu();
+            int choice = readIntInRange(scanner, "Enter your choice (1-7): ", 1, 7);
+
+            switch (choice) {
+                case 1 -> addExpense(scanner);
+                case 2 -> viewExpenses();
+                case 3 -> updateExpense(scanner);
+                case 4 -> deleteExpense(scanner);
+                case 5 -> showTotalSpending();
+                case 6 -> showCategoryWiseSummary();
+                case 7 -> {
+                    saveToFile();
+                    System.out.println("Records saved to " + FILE_NAME + ". Exiting...");
+                    running = false;
+                }
+                default -> System.out.println("Invalid option.");
+            }
+        }
+        scanner.close();
+    }
+
+    private void printMenu() {
+        System.out.println("\n1. Add Expense");
+        System.out.println("2. View All Expenses");
+        System.out.println("3. Update Expense");
+        System.out.println("4. Delete Expense");
+        System.out.println("5. Calculate Total Spending");
+        System.out.println("6. View Category-wise Expenses");
+        System.out.println("7. Save & Exit");
+    }
+
+    private void addExpense(Scanner scanner) {
+        System.out.println("\n--- Add New Expense ---");
+        double amount = readPositiveDouble(scanner, "Amount: ");
+        String category = readNonEmptyString(scanner, "Category (e.g., Food, Travel, Books): ");
+        LocalDate date = readDate(scanner, "Date (YYYY-MM-DD, blank for today): ", true);
+        String description = readNonEmptyString(scanner, "Description: ");
+
+        Expense expense = new Expense(nextId++, amount, normalizeCategory(category), date, description);
+        expenses.add(expense);
+        saveToFile();
+        System.out.println("Expense added with ID #" + expense.getId() + ".");
+    }
+
+    private void viewExpenses() {
+        System.out.println("\n--- Expense Records ---");
+        if (expenses.isEmpty()) {
+            System.out.println("No expenses recorded yet.");
+            return;
+        }
+
+        expenses.sort(Comparator.comparing(Expense::getDate).reversed().thenComparingInt(Expense::getId));
+        System.out.printf("%-5s %-12s %-15s %-12s %s%n", "ID", "Date", "Category", "Amount", "Description");
+        System.out.println("------------------------------------------------------------------------");
+        for (Expense e : expenses) {
+            System.out.printf("%-5d %-12s %-15s %-12.2f %s%n",
+                    e.getId(), e.getDate(), e.getCategory(), e.getAmount(), e.getDescription());
+        }
+    }
+
+    private void updateExpense(Scanner scanner) {
+        System.out.println("\n--- Update Expense ---");
+        if (expenses.isEmpty()) {
+            System.out.println("No expenses available to update.");
+            return;
+        }
+
+        int id = readInt(scanner, "Enter Expense ID to update: ");
+        Expense target = findById(id);
+        if (target == null) {
+            System.out.println("Expense with ID #" + id + " not found.");
+            return;
+        }
+
+        System.out.println("Leave a field blank to keep its current value.");
+        double newAmount = readOptionalPositiveDouble(scanner, "New Amount [" + target.getAmount() + "]: ", target.getAmount());
+        String newCategory = readOptionalString(scanner, "New Category [" + target.getCategory() + "]: ", target.getCategory());
+        LocalDate newDate = readOptionalDate(scanner, "New Date YYYY-MM-DD [" + target.getDate() + "]: ", target.getDate());
+        String newDesc = readOptionalString(scanner, "New Description [" + target.getDescription() + "]: ", target.getDescription());
+
+        target.setAmount(newAmount);
+        target.setCategory(normalizeCategory(newCategory));
+        target.setDate(newDate);
+        target.setDescription(newDesc);
+
+        saveToFile();
+        System.out.println("Expense #" + id + " updated.");
+    }
+
+    private void deleteExpense(Scanner scanner) {
+        System.out.println("\n--- Delete Expense ---");
+        if (expenses.isEmpty()) {
+            System.out.println("No expenses available to delete.");
+            return;
+        }
+
+        int id = readInt(scanner, "Enter Expense ID to delete: ");
+        Expense target = findById(id);
+        if (target == null) {
+            System.out.println("Expense with ID #" + id + " not found.");
+            return;
+        }
+
+        expenses.remove(target);
+        saveToFile();
+        System.out.println("Expense #" + id + " deleted.");
+    }
+
+    private void showTotalSpending() {
+        double total = 0.0;
+        for (Expense e : expenses) {
+            total += e.getAmount();
+        }
+        System.out.printf("%nTotal Spending (%d records): %.2f%n", expenses.size(), total);
+    }
+
+    private void showCategoryWiseSummary() {
+        System.out.println("\n--- Category-wise Expense Summary ---");
+        if (expenses.isEmpty()) {
+            System.out.println("No expenses recorded yet.");
+            return;
+        }
+
+        Map<String, Double> totals = new TreeMap<>();
+        double grandTotal = 0.0;
+
+        for (Expense e : expenses) {
+            totals.merge(e.getCategory(), e.getAmount(), Double::sum);
+            grandTotal += e.getAmount();
+        }
+
+        System.out.printf("%-20s %-12s %s%n", "Category", "Total", "Share");
+        System.out.println("----------------------------------------------");
+        for (Map.Entry<String, Double> entry : totals.entrySet()) {
+            double share = grandTotal == 0 ? 0 : (entry.getValue() / grandTotal) * 100.0;
+            System.out.printf("%-20s %-12.2f %.1f%%%n", entry.getKey(), entry.getValue(), share);
+        }
+        System.out.println("----------------------------------------------");
+        System.out.printf("%-20s %-12.2f 100.0%%%n", "Grand Total", grandTotal);
+    }
+
+    private Expense findById(int id) {
+        for (Expense e : expenses) {
+            if (e.getId() == id) {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    private String normalizeCategory(String category) {
+        String trimmed = category.trim();
+        if (trimmed.isEmpty()) {
+            return "General";
+        }
+        return Character.toUpperCase(trimmed.charAt(0)) + trimmed.substring(1).toLowerCase();
+    }
+
+    private void loadFromFile() {
+        File file = new File(FILE_NAME);
+        if (!file.exists()) {
+            return;
+        }
+
+        int maxId = 0;
+        int skippedLines = 0;
+
+        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                if (line.isBlank() || line.startsWith("id,amount,")) {
+                    continue;
+                }
+                try {
+                    Expense expense = Expense.fromCsvRow(line);
+                    expenses.add(expense);
+                    if (expense.getId() > maxId) {
+                        maxId = expense.getId();
+                    }
+                } catch (IllegalArgumentException ex) {
+                    skippedLines++;
+                }
+            }
+            nextId = maxId + 1;
+            if (skippedLines > 0) {
+                System.out.println("Warning: Skipped " + skippedLines + " corrupted row(s) in " + FILE_NAME + ".");
+            }
+        } catch (IOException ex) {
+            System.out.println("Could not load existing records: " + ex.getMessage());
+        }
+    }
+
+    private void saveToFile() {
+        try (BufferedWriter writer = new BufferedWriter(new FileWriter(FILE_NAME))) {
+            writer.write("id,amount,category,date,description");
+            writer.newLine();
+            for (Expense e : expenses) {
+                writer.write(e.toCsvRow());
+                writer.newLine();
+            }
+        } catch (IOException ex) {
+            System.out.println("Error saving records to " + FILE_NAME + ": " + ex.getMessage());
+        }
+    }
+
+    // --- Input Validation Helpers ---
+
+    private int readInt(Scanner scanner, String prompt) {
+        while (true) {
+            System.out.print(prompt);
+            String input = scanner.nextLine().trim();
+            try {
+                return Integer.parseInt(input);
+            } catch (NumberFormatException ex) {
+                System.out.println("Please enter a valid integer.");
+            }
+        }
+    }
+
+    private int readIntInRange(Scanner scanner, String prompt, int min, int max) {
+        while (true) {
+            int val = readInt(scanner, prompt);
+            if (val >= min && val <= max) {
+                return val;
+            }
+            System.out.println("Enter a number between " + min + " and " + max + ".");
+        }
+    }
+
+    private double readPositiveDouble(Scanner scanner, String prompt) {
+        while (true) {
+            System.out.print(prompt);
+            String input = scanner.nextLine().trim();
+            try {
+                double val = Double.parseDouble(input);
+                if (Double.isFinite(val) && val > 0) {
+                    return val;
+                }
+                System.out.println("Amount must be greater than 0.");
+            } catch (NumberFormatException ex) {
+                System.out.println("Please enter a valid numeric amount.");
+            }
+        }
+    }
+
+    private double readOptionalPositiveDouble(Scanner scanner, String prompt, double currentValue) {
+        while (true) {
+            System.out.print(prompt);
+            String input = scanner.nextLine().trim();
+            if (input.isEmpty()) {
+                return currentValue;
+            }
+            try {
+                double val = Double.parseDouble(input);
+                if (Double.isFinite(val) && val > 0) {
+                    return val;
+                }
+                System.out.println("Amount must be greater than 0.");
+            } catch (NumberFormatException ex) {
+                System.out.println("Invalid number. Leave blank to keep current value.");
+            }
+        }
+    }
+
+    private String readNonEmptyString(Scanner scanner, String prompt) {
+        while (true) {
+            System.out.print(prompt);
+            String input = scanner.nextLine().trim();
+            if (!input.isEmpty()) {
+                return input;
+            }
+            System.out.println("This field cannot be empty.");
+        }
+    }
+
+    private String readOptionalString(Scanner scanner, String prompt, String currentValue) {
+        System.out.print(prompt);
+        String input = scanner.nextLine().trim();
+        return input.isEmpty() ? currentValue : input;
+    }
+
+    private LocalDate readDate(Scanner scanner, String prompt, boolean allowBlankAsToday) {
+        while (true) {
+            System.out.print(prompt);
+            String input = scanner.nextLine().trim();
+            if (allowBlankAsToday && input.isEmpty()) {
+                return LocalDate.now();
+            }
+            try {
+                return LocalDate.parse(input);
+            } catch (DateTimeParseException ex) {
+                System.out.println("Invalid date. Use YYYY-MM-DD format.");
+            }
+        }
+    }
+
+    private LocalDate readOptionalDate(Scanner scanner, String prompt, LocalDate currentValue) {
+        while (true) {
+            System.out.print(prompt);
+            String input = scanner.nextLine().trim();
+            if (input.isEmpty()) {
+                return currentValue;
+            }
+            try {
+                return LocalDate.parse(input);
+            } catch (DateTimeParseException ex) {
+                System.out.println("Invalid date. Use YYYY-MM-DD or leave blank.");
+            }
+        }
+    }
+}
